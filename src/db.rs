@@ -254,6 +254,22 @@ pub async fn vote_count(pool: &SqlitePool, vote_id: i64) -> Result<i64, sqlx::Er
         .await
 }
 
+pub async fn set_required_votes(
+    pool: &SqlitePool,
+    chat_id: i64,
+    votes: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO chat_settings (chat_id, required_votes) VALUES (?, ?) \
+         ON CONFLICT(chat_id) DO UPDATE SET required_votes = excluded.required_votes",
+    )
+    .bind(chat_id)
+    .bind(votes)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn required_votes(pool: &SqlitePool, chat_id: i64) -> Result<i64, sqlx::Error> {
     let votes: Option<i64> =
         sqlx::query_scalar("SELECT required_votes FROM chat_settings WHERE chat_id = ?")

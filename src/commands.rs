@@ -13,10 +13,11 @@ enum Command {
     Ban,
     Unban(i64),
     Report,
+    SetVotes(i64),
 }
 
 const OWNER_HELP: &str =
-    "Команды владельца:\n/help\n/giveadmin\n/removeadmin\n/ban\n/unban\n/report";
+    "Команды владельца:\n/help\n/giveadmin\n/removeadmin\n/ban\n/unban\n/report\n/setvotes";
 const ADMIN_HELP: &str = "Команды администратора:\n/help\n/ban\n/unban\n/report";
 const USER_HELP: &str = "Команды:\n/help\n/report";
 
@@ -45,6 +46,7 @@ async fn handle(bot: Bot, msg: Message, cmd: Command, pool: SqlitePool) -> Respo
         Command::Ban => ban(&bot, &msg, &pool).await,
         Command::Unban(user_id) => unban(&bot, &msg, &pool, user_id).await,
         Command::Report => report(&bot, &msg, &pool).await,
+        Command::SetVotes(votes) => set_votes(&bot, &msg, &pool, votes).await,
     }
 }
 
@@ -79,6 +81,51 @@ fn reason_of(msg: &Message) -> Option<String> {
     } else {
         Some(rest.to_string())
     }
+}
+
+async fn set_votes(bot: &Bot, msg: &Message, pool: &SqlitePool, votes: i64) -> ResponseResult<()> {
+    let Some(user) = &msg.from else {
+        return Ok(());
+    };
+
+    if role_of(pool, msg.chat.id, user.id).await.as_deref() != Some("owner") {
+        log::warn!(
+            "Permission denied: chat={} by={} command=setvotes",
+            msg.chat.id.0,
+            user.id.0
+        );
+
+        bot.send_message(msg.chat.id, "Эта команда только для владельца")
+            .await?;
+        return Ok(());
+    }
+
+    if votes < 2 {
+        bot.send_message(msg.chat.id, "Кворум должен быть не меньше 2")
+            .await?;
+        return Ok(());
+    }
+
+    let chat = msg.chat.id.0;
+    let by = user.id.0;
+
+    match db::set_required_votes(pool, chat, votes).await {
+        Ok(()) => {
+            log::info!("set_required_votes chat={chat} by={by} votes={votes}");
+            bot.send_message(
+                msg.chat.id,
+                format!("Теперь для бана нужно голосов: {votes}"),
+            )
+            .await?;
+        }
+        Err(e) => {
+            log::error!("set_required_votes chat={chat} by={by} votes={votes}: DB error: {e}");
+            bot.send_message(msg.chat.id, "Внутренняя ошибка, попробуй позже")
+                .await?;
+        }
+    }
+
+    Ok(())
 }
 
 async fn help(bot: &Bot, msg: &Message, pool: &SqlitePool) -> ResponseResult<()> {
