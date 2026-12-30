@@ -23,6 +23,7 @@ CREATE TABLE chat_settings(
     action_period_hours INTEGER NOT NULL DEFAULT 6,
     vote_mute_limit INTEGER NOT NULL DEFAULT 7,
     vote_mute_period_hours INTEGER NOT NULL DEFAULT 24,
+    vote_ttl_hours INTEGER NOT NULL DEFAULT 36
 );
 
 

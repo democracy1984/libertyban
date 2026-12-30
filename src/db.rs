@@ -46,8 +46,9 @@ async fn create_new(pool: &SqlitePool, config: &Config) {
 
     sqlx::query(
         "INSERT INTO chat_settings \
-         (chat_id, required_votes, action_limit, action_period_hours, vote_mute_limit, vote_mute_period_hours) \
-         VALUES (?, ?, ?, ?, ?, ?)",
+         (chat_id, required_votes, action_limit, action_period_hours, \
+          vote_mute_limit, vote_mute_period_hours, vote_ttl_hours) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(config.owner_chat)
     .bind(config.required_votes)
@@ -55,6 +56,7 @@ async fn create_new(pool: &SqlitePool, config: &Config) {
     .bind(config.action_period_hours)
     .bind(config.vote_mute_limit)
     .bind(config.vote_mute_period_hours)
+    .bind(config.vote_ttl_hours)
     .execute(pool)
     .await
     .expect("Failed to add chat settings");
@@ -279,10 +281,17 @@ pub async fn add_vote(
 }
 
 pub async fn vote_count(pool: &SqlitePool, vote_id: i64) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM vote_users WHERE vote_id = ?")
-        .bind(vote_id)
-        .fetch_one(pool)
-        .await
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM vote_users vu \
+         JOIN votes v ON v.id = vu.vote_id \
+         LEFT JOIN chat_settings s ON s.chat_id = v.chat_id \
+         WHERE vu.vote_id = ? \
+           AND vu.created_at > ? - COALESCE(s.vote_ttl_hours, 36) * 3600",
+    )
+    .bind(vote_id)
+    .bind(now())
+    .fetch_one(pool)
+    .await
 }
 
 pub async fn set_required_votes(
@@ -380,9 +389,15 @@ pub async fn vote_info(
 
 pub async fn vote_reasons(pool: &SqlitePool, vote_id: i64) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT reason FROM vote_users WHERE vote_id = ? AND reason IS NOT NULL ORDER BY rowid",
+        "SELECT vu.reason FROM vote_users vu \
+         JOIN votes v ON v.id = vu.vote_id \
+         LEFT JOIN chat_settings s ON s.chat_id = v.chat_id \
+         WHERE vu.vote_id = ? AND vu.reason IS NOT NULL \
+           AND vu.created_at > ? - COALESCE(s.vote_ttl_hours, 36) * 3600 \
+         ORDER BY vu.rowid",
     )
     .bind(vote_id)
+    .bind(now())
     .fetch_all(pool)
     .await
 }
