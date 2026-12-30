@@ -1,6 +1,8 @@
 use crate::db;
 use sqlx::SqlitePool;
-use teloxide::types::{InlineKeyboardButton, InlineKeyboardMarkup, MessageId, ParseMode, User};
+use teloxide::types::{
+    ChatPermissions, InlineKeyboardButton, InlineKeyboardMarkup, MessageId, ParseMode, User,
+};
 use teloxide::utils::html::escape;
 use teloxide::{prelude::*, utils::command::BotCommands};
 
@@ -114,7 +116,7 @@ async fn set_votes(bot: &Bot, msg: &Message, pool: &SqlitePool, votes: i64) -> R
             log::info!("set_required_votes chat={chat} by={by} votes={votes}");
             bot.send_message(
                 msg.chat.id,
-                format!("Теперь для бана нужно голосов: {votes}"),
+                format!("Теперь для мута нужно голосов: {votes}"),
             )
             .await?;
 
@@ -408,12 +410,13 @@ async fn ban(bot: &Bot, msg: &Message, pool: &SqlitePool) -> ResponseResult<()> 
 
     // запись в базу
     let reason = reason_of(msg);
-    if let Err(e) = db::ban_user(
+    if let Err(e) = db::punish_user(
         pool,
         msg.chat.id.0,
         target.id.0 as i64,
         Some(user.id.0 as i64),
         reason.as_deref(),
+        "banned",
     )
     .await
     {
@@ -562,7 +565,7 @@ async fn report(bot: &Bot, msg: &Message, pool: &SqlitePool) -> ResponseResult<(
 
     let target_role = role_of(pool, msg.chat.id, target.id).await;
 
-    // Админов и владельца (как в БД бота, так и в Telegram) банить нельзя
+    // Админов и владельца (как в БД бота, так и в Telegram) мутить нельзя
     if has_role(target_role.as_deref(), &["owner", "admin"])
         || matches!(
             bot.get_chat_member(msg.chat.id, target.id).await,
@@ -782,11 +785,14 @@ async fn apply_vote(
         required
     );
 
-    // Бан в Telegram
-    if let Err(e) = bot.ban_chat_member(chat, target.id).await {
-        log::error!("Ban failed: {e}");
+    // Мут в Telegram
+    if let Err(e) = bot
+        .restrict_chat_member(chat, target.id, ChatPermissions::empty())
+        .await
+    {
+        log::error!("Mute failed: {e}");
 
-        // Отменяем голосование, чтобы кнопка не пыталась банить снова
+        // Отменяем голосование, чтобы кнопка не пыталась мутить снова
         if let Err(e) = db::cancel_vote(pool, vote_id).await {
             log::error!("DB error: {e}");
         }
@@ -799,8 +805,8 @@ async fn apply_vote(
 
         bot.send_message(
             chat,
-            "Голосование набрало кворум, но бан не удался. Голосование отменено. \
-             Бот должен быть админом с правом блокировать участников",
+            "Голосование набрало кворум, но мут не удался. Голосование отменено. \
+             Бот должен быть админом с правом защищать свободу других участников",
         )
         .await?;
 
@@ -808,7 +814,7 @@ async fn apply_vote(
     }
 
     log::info!(
-        "User banned by vote: chat={} target={} vote_id={} votes={}/{}",
+        "User muted by vote: chat={} target={} vote_id={} votes={}/{}",
         chat.0,
         target.id.0,
         vote_id,
@@ -817,8 +823,8 @@ async fn apply_vote(
     );
 
     // Запись в базу
-    if let Err(e) = db::ban_user(pool, chat.0, target.id.0 as i64, None, None).await {
-        log::error!("DB error while saving ban: {e}");
+    if let Err(e) = db::punish_user(pool, chat.0, target.id.0 as i64, None, None, "muted").await {
+        log::error!("DB error while saving mute: {e}");
     }
 
     // Удаляем сообщение с голосованием
@@ -838,7 +844,7 @@ async fn apply_vote(
     let reasons = db::vote_reasons(pool, vote_id).await.unwrap_or_default();
 
     let mut text = format!(
-        "{} был совершенно справедливо забанен демократическим голосованием ({count}/{required})",
+        "{} был совершенно справедливо замьючен демократическим голосованием ({count}/{required})",
         mention(target)
     );
 
@@ -882,7 +888,7 @@ async fn send_vote_message(
     let reasons = db::vote_reasons(pool, vote_id).await.unwrap_or_default();
 
     let mut text = format!(
-        "Начато демократическое голосование за кик {}\nГолосов: {count}/{required}",
+        "Начато демократическое голосование за мут {}\nГолосов: {count}/{required}",
         mention(target)
     );
 

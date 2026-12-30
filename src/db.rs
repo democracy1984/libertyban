@@ -127,28 +127,31 @@ pub async fn count_bans_since(
     .await
 }
 
-pub async fn ban_user(
+pub async fn punish_user(
     pool: &SqlitePool,
     chat_id: i64,
     user_id: i64,
     banned_by: Option<i64>,
     reason: Option<&str>,
+    status: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT OR REPLACE INTO banned_users (chat_id, user_id, reason, status, banned_by, banned_at) \
-         VALUES (?, ?, ?, 'banned', ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(chat_id)
     .bind(user_id)
     .bind(reason)
+    .bind(status)
     .bind(banned_by)
     .bind(now())
     .execute(pool)
     .await?;
 
     sqlx::query(
-        "UPDATE votes SET status = 'banned' WHERE chat_id = ? AND target_user_id = ? AND status = 'active'",
+        "UPDATE votes SET status = ? WHERE chat_id = ? AND target_user_id = ? AND status = 'active'",
     )
+    .bind(status)
     .bind(chat_id)
     .bind(user_id)
     .execute(pool)

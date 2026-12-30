@@ -32,7 +32,7 @@ CREATE TABLE votes (
   message_id      INTEGER,
   reported_message_id INTEGER,
   status          TEXT NOT NULL DEFAULT 'active'
-                  CHECK (status IN ('active','banned','cancelled','expired')),
+                  CHECK (status IN ('active','banned','muted','cancelled','expired')),
   created_at      INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX one_active_vote
