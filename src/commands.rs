@@ -117,6 +117,37 @@ async fn set_votes(bot: &Bot, msg: &Message, pool: &SqlitePool, votes: i64) -> R
                 format!("Теперь для бана нужно голосов: {votes}"),
             )
             .await?;
+
+            let active = match db::votes_reached(pool, chat, votes).await {
+                Ok(votes) => votes,
+                Err(e) => {
+                    log::error!("votes_reached chat={chat} votes={votes}: DB error: {e}");
+                    Vec::new()
+                }
+            };
+
+            for (vote_id, target_id, reported_id) in active {
+                let Ok(member) = bot
+                    .get_chat_member(msg.chat.id, UserId(target_id as u64))
+                    .await
+                else {
+                    log::warn!("votes_reached: failed to get member target={target_id}");
+                    continue;
+                };
+
+                if let Err(e) = apply_vote(
+                    bot,
+                    pool,
+                    msg.chat.id,
+                    vote_id,
+                    &member.user,
+                    reported_id.map(|id| MessageId(id as i32)),
+                )
+                .await
+                {
+                    log::error!("votes_reached: failed to apply vote_id={vote_id}: {e}");
+                }
+            }
         }
         Err(e) => {
             log::error!("set_required_votes chat={chat} by={by} votes={votes}: DB error: {e}");

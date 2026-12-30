@@ -270,6 +270,25 @@ pub async fn set_required_votes(
     Ok(())
 }
 
+pub async fn votes_reached(
+    pool: &SqlitePool,
+    chat_id: i64,
+    required: i64,
+) -> Result<Vec<(i64, i64, Option<i64>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT v.id, v.target_user_id, v.reported_message_id \
+         FROM votes v \
+         JOIN vote_users vu ON vu.vote_id = v.id \
+         WHERE v.chat_id = ? AND v.status = 'active' \
+         GROUP BY v.id \
+         HAVING COUNT(*) >= ?",
+    )
+    .bind(chat_id)
+    .bind(required)
+    .fetch_all(pool)
+    .await
+}
+
 pub async fn required_votes(pool: &SqlitePool, chat_id: i64) -> Result<i64, sqlx::Error> {
     let votes: Option<i64> =
         sqlx::query_scalar("SELECT required_votes FROM chat_settings WHERE chat_id = ?")
