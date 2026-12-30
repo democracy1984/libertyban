@@ -706,6 +706,32 @@ async fn report(bot: &Bot, msg: &Message, pool: &SqlitePool) -> ResponseResult<(
             }
         }
 
+        // Лимит мутов голосованием за период
+        match db::vote_mute_limit_reached(pool, msg.chat.id.0).await {
+            Ok(Some((limit, hours))) => {
+                log::info!(
+                    "Vote mute limit reached: chat={} by={} limit={} hours={}",
+                    msg.chat.id.0,
+                    user.id.0,
+                    limit,
+                    hours
+                );
+                bot.send_message(
+                    msg.chat.id,
+                    format!("Лимит: не больше {limit} мутов голосованием за {hours} ч"),
+                )
+                .await?;
+                return Ok(());
+            }
+            Ok(None) => {}
+            Err(e) => {
+                log::error!("DB error: {e}");
+                bot.send_message(msg.chat.id, "Внутренняя ошибка, попробуй позже")
+                    .await?;
+                return Ok(());
+            }
+        }
+
         // Создаём голосование.
         // Автор репорта становится первым голосом, анонимный — нет.
         match db::start_vote(
@@ -784,6 +810,45 @@ async fn apply_vote(
         count,
         required
     );
+
+    // Лимит мутов голосованием за период
+    match db::vote_mute_limit_reached(pool, chat.0).await {
+        Ok(Some((limit, hours))) => {
+            log::info!(
+                "Vote mute limit reached: chat={} target={} vote_id={} limit={} hours={}",
+                chat.0,
+                target.id.0,
+                vote_id,
+                limit,
+                hours
+            );
+
+            if let Err(e) = db::cancel_vote(pool, vote_id).await {
+                log::error!("DB error: {e}");
+            }
+
+            if let Ok(Some(old_id)) = db::vote_message(pool, vote_id).await {
+                if let Err(e) = bot.delete_message(chat, MessageId(old_id as i32)).await {
+                    log::warn!("Failed to delete vote message: {e}");
+                }
+            }
+
+            bot.send_message(
+                chat,
+                format!("Лимит: не больше {limit} мутов голосованием за {hours} ч"),
+            )
+            .await?;
+
+            return Ok(());
+        }
+        Ok(None) => {}
+        Err(e) => {
+            log::error!("DB error: {e}");
+            bot.send_message(chat, "Внутренняя ошибка, попробуй позже")
+                .await?;
+            return Ok(());
+        }
+    }
 
     // Мут в Telegram
     if let Err(e) = bot

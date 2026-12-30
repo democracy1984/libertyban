@@ -8,6 +8,8 @@ pub struct Config {
     pub required_votes: i64,
     pub action_limit: i64,
     pub action_period_hours: i64,
+    pub vote_mute_limit: i64,
+    pub vote_mute_period_hours: i64,
 }
 
 fn env_str(name: &str) -> String {
@@ -31,5 +33,7 @@ pub fn load() -> Config {
         required_votes: env_i64("REQUIRED_VOTES"),
         action_limit: env_i64("ACTION_LIMIT"),
         action_period_hours: env_i64("ACTION_PERIOD_HOURS"),
+        vote_mute_limit: env_i64("VOTE_MUTE_LIMIT"),
+        vote_mute_period_hours: env_i64("VOTE_MUTE_PERIOD_HOURS"),
     }
 }

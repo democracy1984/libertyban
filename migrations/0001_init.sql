@@ -20,7 +20,9 @@ CREATE TABLE chat_settings(
     chat_id INTEGER PRIMARY KEY,
     required_votes INTEGER NOT NULL DEFAULT 5 CHECK (required_votes >= 2),
     action_limit INTEGER NOT NULL DEFAULT 5,
-    action_period_hours INTEGER NOT NULL DEFAULT 6
+    action_period_hours INTEGER NOT NULL DEFAULT 6,
+    vote_mute_limit INTEGER NOT NULL DEFAULT 7,
+    vote_mute_period_hours INTEGER NOT NULL DEFAULT 24,
 );
 
 

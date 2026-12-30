@@ -45,13 +45,16 @@ async fn create_new(pool: &SqlitePool, config: &Config) {
         .expect("Failed to add owner");
 
     sqlx::query(
-        "INSERT INTO chat_settings (chat_id, required_votes, action_limit, action_period_hours) \
-         VALUES (?, ?, ?, ?)",
+        "INSERT INTO chat_settings \
+         (chat_id, required_votes, action_limit, action_period_hours, vote_mute_limit, vote_mute_period_hours) \
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(config.owner_chat)
     .bind(config.required_votes)
     .bind(config.action_limit)
     .bind(config.action_period_hours)
+    .bind(config.vote_mute_limit)
+    .bind(config.vote_mute_period_hours)
     .execute(pool)
     .await
     .expect("Failed to add chat settings");
@@ -99,6 +102,31 @@ pub fn now() -> i64 {
         .duration_since(UNIX_EPOCH)
         .expect("Clock is before 1970")
         .as_secs() as i64
+}
+
+pub async fn vote_mute_limit_reached(
+    pool: &SqlitePool,
+    chat_id: i64,
+) -> Result<Option<(i64, i64)>, sqlx::Error> {
+    let limits: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT vote_mute_limit, vote_mute_period_hours FROM chat_settings WHERE chat_id = ?",
+    )
+    .bind(chat_id)
+    .fetch_optional(pool)
+    .await?;
+    let (limit, hours) = limits.unwrap_or((7, 24));
+
+    let since = now() - hours * 3600;
+    let muted: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM banned_users \
+         WHERE chat_id = ? AND status = 'muted' AND banned_at > ?",
+    )
+    .bind(chat_id)
+    .bind(since)
+    .fetch_one(pool)
+    .await?;
+
+    Ok((muted >= limit).then_some((limit, hours)))
 }
 
 pub async fn get_limits(
