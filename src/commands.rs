@@ -531,7 +531,13 @@ async fn report(bot: &Bot, msg: &Message, pool: &SqlitePool) -> ResponseResult<(
 
     let target_role = role_of(pool, msg.chat.id, target.id).await;
 
-    if has_role(target_role.as_deref(), &["owner", "admin"]) {
+    // Админов и владельца (как в БД бота, так и в Telegram) банить нельзя
+    if has_role(target_role.as_deref(), &["owner", "admin"])
+        || matches!(
+            bot.get_chat_member(msg.chat.id, target.id).await,
+            Ok(member) if member.is_privileged()
+        )
+    {
         log::warn!(
             "Report denied: chat={} by={} target={} reason=target_is_admin",
             msg.chat.id.0,
@@ -542,22 +548,6 @@ async fn report(bot: &Bot, msg: &Message, pool: &SqlitePool) -> ResponseResult<(
         bot.send_message(msg.chat.id, "Админов и владельца репортить нельзя")
             .await?;
         return Ok(());
-    }
-
-    // Админов чата в Telegram бот забанить не может — не начинаем голосование
-    if let Ok(member) = bot.get_chat_member(msg.chat.id, target.id).await {
-        if member.is_privileged() {
-            log::warn!(
-                "Report denied: chat={} by={} target={} reason=target_is_admin_telegram",
-                msg.chat.id.0,
-                user.id.0,
-                target.id.0
-            );
-
-            bot.send_message(msg.chat.id, "Админов чата банить нельзя")
-                .await?;
-            return Ok(());
-        }
     }
 
     let reason = reason_of(msg);
